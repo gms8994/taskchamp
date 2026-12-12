@@ -14,13 +14,9 @@ public struct EditTaskView: View, UseKeyboardToolbar {
     @State var status: TCTask.Status = .pending
     @State var priority: TCTask.Priority = .none
 
-    @State var didSetDate = false
-    @State var didSetTime = false
-    @State var isDateShowing = false
-    @State var isTimeShowing = false
-
-    @State var due: Date = .init()
-    @State var time: Date = .init()
+    @State var dates = TCDateAssignments()
+    @State var annotationEdits = TCAnnotationEdits(annotations: [])
+    @State var newAnnotationText = ""
 
     @State private var showTagPopover = false
     @State private var showProjectPopover = false
@@ -33,6 +29,7 @@ public struct EditTaskView: View, UseKeyboardToolbar {
     @FocusState var focusedField: FormField?
     enum FormField {
         case description
+        case annotation
     }
 
     init(task: TCTask) {
@@ -41,15 +38,8 @@ public struct EditTaskView: View, UseKeyboardToolbar {
         status = task.status
         priority = task.priority ?? .none
         tags = task.tags ?? []
-        if let due = task.due {
-            didSetDate = true
-            didSetTime = true
-            let calendar = Calendar.current
-            let dateComponents = calendar.dateComponents([.year, .month, .day], from: due)
-            let timeComponents = calendar.dateComponents([.hour, .minute, .second], from: due)
-            self.due = calendar.date(from: dateComponents) ?? .init()
-            time = calendar.date(from: timeComponents) ?? .init()
-        }
+        _dates = State(initialValue: TCDateAssignments(task: task))
+        _annotationEdits = State(initialValue: TCAnnotationEdits(annotations: task.annotations))
 
         self.task = task
     }
@@ -75,18 +65,7 @@ public struct EditTaskView: View, UseKeyboardToolbar {
                 Text("Description")
             }
             Section {
-                FormDateToggleButton(
-                    isOnlyTime: false,
-                    date: $due,
-                    isSet: $didSetDate,
-                    isDateShowing: $isDateShowing
-                )
-                FormDateToggleButton(
-                    isOnlyTime: true,
-                    date: $time,
-                    isSet: $didSetTime,
-                    isDateShowing: $isTimeShowing
-                )
+                TaskDatesSection(dates: $dates)
                 if task.isRecurring, let recur = task.recur {
                     HStack {
                         Label("Recurrence", systemImage: SFSymbols.recurringTask.rawValue)
@@ -95,6 +74,8 @@ public struct EditTaskView: View, UseKeyboardToolbar {
                             .foregroundStyle(.secondary)
                     }
                 }
+            } header: {
+                Text("Dates")
             }
             Section {
                 Picker("Priority", systemImage: SFSymbols.exclamationmark.rawValue, selection: $priority) {
@@ -110,6 +91,15 @@ public struct EditTaskView: View, UseKeyboardToolbar {
                 AddTagButton(tags: $tags) {
                     showTagPopover = true
                 }
+            }
+            Section {
+                TaskAnnotationsSection(
+                    edits: $annotationEdits,
+                    newText: $newAnnotationText,
+                    focusedField: $focusedField
+                )
+            } header: {
+                Text("Annotations")
             }
             if task.status == .pending {
                 Section {
@@ -192,31 +182,6 @@ public struct EditTaskView: View, UseKeyboardToolbar {
                 )
             }
         }
-        .onChange(
-            of: didSetTime
-        ) { _, newValue in
-            if didSetTime {
-                didSetDate = true
-                isDateShowing = false
-                withAnimation {
-                    isTimeShowing = newValue
-                }
-            }
-        }
-        .onChange(
-            of: didSetDate
-        ) { _, newValue in
-            if !didSetDate {
-                didSetTime = false
-                isTimeShowing = false
-            } else if didSetDate, !didSetTime {
-                withAnimation {
-                    isDateShowing = newValue
-                }
-            }
-        }
-        .animation(.default, value: didSetDate)
-        .animation(.default, value: didSetTime)
         .alert(isPresented: $isShowingAlert) {
             Alert(title: Text(alertTitle), message: Text(alertMessage), dismissButton: .default(Text("OK")))
         }

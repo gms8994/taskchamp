@@ -83,11 +83,13 @@ public struct TCTask: Codable, Hashable {
         let prio = rustTask.get_priority().toString()
         let due = rustTask.get_due()?.toString()
         let project = rustTask.get_project()?.toString()
-        let annotations = rustTask.get_annotations().map { $0.get_description().toString() }
+        let rustAnnotations = rustTask.get_annotations().compactMap { TCAnnotation(from: $0) }
+        let annotations = rustAnnotations.map(\.description)
         let tags = rustTask.get_tags().map { TCTag.tagFactory(name: $0.get_value().toString()) }
         let recur = rustTask.get_recur()?.toString()
         let scheduled = rustTask.get_scheduled()?.toString()
         let until = rustTask.get_until()?.toString()
+        let wait = rustTask.get_wait()?.toString()
         let modified = rustTask.get_modified()?.toString()
 
         // Initialize
@@ -108,6 +110,8 @@ public struct TCTask: Codable, Hashable {
         if let until, let timeInterval = TimeInterval(until) {
             self.until = Date(timeIntervalSince1970: timeInterval)
         }
+        self.wait = wait.flatMap { TimeInterval($0) }.map { Date(timeIntervalSince1970: $0) }
+        self.annotations = rustAnnotations.sorted { $0.entry < $1.entry }
         if let modified, let timeInterval = TimeInterval(modified) {
             self.modified = Date(timeIntervalSince1970: timeInterval)
         }
@@ -228,6 +232,9 @@ public struct TCTask: Codable, Hashable {
     public var recur: String?
     public var scheduled: Date?
     public var until: Date?
+    public var wait: Date?
+    /// Oldest first, including the Obsidian note link. Empty unless loaded from the database.
+    public var annotations: [TCAnnotation] = []
     public var modified: Date?
 
     public var obsidianNoteAnnotation: String? {

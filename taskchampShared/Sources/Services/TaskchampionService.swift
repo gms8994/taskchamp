@@ -264,6 +264,59 @@ public class TaskchampionService {
         }
     }
 
+    /// Saves the edit screen: the task's fields, its scheduled, wait and until dates, and
+    /// annotation changes. Removals run before additions. Syncs once at the end.
+    /// The due date comes from `task.due`; `dates` supplies the other kinds.
+    public func updateTaskDetails(
+        _ task: TCTask,
+        dates: TCDateAssignments,
+        annotationsToRemove: [TCAnnotation] = [],
+        annotationsToAdd: [String] = [],
+        onSync: @escaping () -> Void = {}
+    ) throws {
+        guard let replica else {
+            throw TCError.genericError("Database not set")
+        }
+        try updateTask(task, skipSync: true)
+
+        let uuid = task.uuid
+        func seconds(_ date: Date?) -> RustString? {
+            date.map { String(Int($0.timeIntervalSince1970.rounded())).intoRustString() }
+        }
+        if replica.update_task_dates(
+            uuid.intoRustString(),
+            seconds(dates[.scheduled]),
+            seconds(dates[.wait]),
+            seconds(dates[.until])
+        ) == nil {
+            throw TCError.genericError("Failed to update task dates")
+        }
+
+        for annotation in annotationsToRemove where replica.remove_task_annotation(
+            uuid.intoRustString(),
+            String(annotation.entrySeconds).intoRustString()
+        ) == nil {
+            throw TCError.genericError("Failed to remove annotation")
+        }
+
+        let now = String(Int(Date().timeIntervalSince1970.rounded(.down)))
+        for text in annotationsToAdd where replica.add_task_annotation(
+            uuid.intoRustString(),
+            text.intoRustString(),
+            now.intoRustString()
+        ) == nil {
+            throw TCError.genericError("Failed to add annotation")
+        }
+
+        _ = replica.sync_no_server() // rebuild the working set
+
+        _Concurrency.Task.detached {
+            try? await self.sync {
+                onSync()
+            }
+        }
+    }
+
     public func startTask(_ uuid: String, onSync: @escaping () -> Void = {}) throws {
         guard let replica else {
             throw TCError.genericError("Database not set")

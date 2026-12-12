@@ -4,26 +4,22 @@ import UIKit
 
 extension EditTaskView {
     var didChange: Bool {
-        let timeForSave: Date? = didSetTime
-            ? time
-            : (didSetDate ? UserDefaultsManager.standard.defaultDueTime() : nil)
-        return task.project ?? "" != project ||
+        task.project ?? "" != project ||
             task.description != description ||
             task.status != status ||
             task.priority != (priority == TCTask.Priority.none ? nil : priority) ||
-            task.due != Calendar.current.mergeDateWithTime(
-                date: didSetDate ? due : nil,
-                time: timeForSave
-            ) ||
+            TCDateAssignments(task: task) != dates ||
+            annotationEdits.hasChanges ||
+            !newAnnotationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             task.tags ?? [] != tags
     }
 
     func calculateNextField() {
-        focusedField = nil
+        focusedField = focusedField == .description ? .annotation : nil
     }
 
     func calculatePreviousField() {
-        focusedField = nil
+        focusedField = focusedField == .annotation ? .description : nil
     }
 
     func onDismissKeyboard() {
@@ -146,12 +142,9 @@ extension EditTaskView {
             return
         }
 
-        let date: Date? = didSetDate ? due : nil
-        let time: Date? = didSetTime
-            ? time
-            : (didSetDate ? UserDefaultsManager.standard.defaultDueTime() : nil)
-        let finalDate = Calendar.current.mergeDateWithTime(date: date, time: time)
         let tags = tags.isEmpty ? nil : tags
+        var annotationEdits = annotationEdits
+        annotationEdits.add(newAnnotationText)
 
         let task = TCTask(
             uuid: task.uuid,
@@ -159,17 +152,26 @@ extension EditTaskView {
             description: description,
             status: status,
             priority: priority == .none ? nil : priority,
-            due: finalDate,
+            due: dates[.due],
             tags: tags,
             recur: task.recur
         )
 
         do {
             globalState.isSyncingTasks = true
-            try TaskchampionService.shared.updateTask(task) {
+            try TaskchampionService.shared.updateTaskDetails(
+                task,
+                dates: dates,
+                annotationsToRemove: annotationEdits.removed,
+                annotationsToAdd: annotationEdits.added
+            ) {
                 globalState.isSyncingTasks = false
             }
-            NotificationService.shared.createReminderForTask(task: task)
+            if task.due == nil {
+                NotificationService.shared.deleteReminderForTask(task: task)
+            } else {
+                NotificationService.shared.createReminderForTask(task: task)
+            }
             dismiss()
         } catch {
             isShowingAlert = true

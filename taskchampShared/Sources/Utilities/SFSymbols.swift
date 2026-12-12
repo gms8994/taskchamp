@@ -36,4 +36,9 @@ public enum SFSymbols: String {
     case starFill = "star.fill"
     case starSlash = "star.slash"
     case pencil
+    case calendarClock = "calendar.badge.clock"
+    case calendarXmark = "calendar.badge.exclamationmark"
+    case hourglass
+    case textBubble = "text.bubble"
+    case xmarkCircleFill = "xmark.circle.fill"
 }
